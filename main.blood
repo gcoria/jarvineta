@@ -1,0 +1,565 @@
+/// jarvineta - a retro terminal daily helper written in Blood.
+///
+/// v1 includes:
+/// - a testable CLI/task core
+/// - a native retro-styled UI cockpit powered by pkg/ui
+namespace jarvineta
+
+priv const VERSION: str = "0.2.0"
+priv const DEFAULT_TASK_FILE: str = ".jarvineta_tasks.txt"
+
+pub struct Task {
+    done: bool,
+    text: str,
+}
+
+pub fn make_task(text: str) -> Task {
+    Task { done: false, text: text.trim() }
+}
+
+/// Parse tasks from a markdown-style checklist.
+pub fn parse_tasks(text: str) -> Vec<Task> {
+    let tasks: Vec<Task> = []
+    for line in text.lines() {
+        let l = line.trim()
+        if l.starts_with("- [x] ") || l.starts_with("- [X] ") {
+            let name = l[6..].trim()
+            if !name.is_empty() {
+                tasks.push(Task { done: true, text: name })
+            }
+        } else if l.starts_with("- [ ] ") {
+            let name = l[6..].trim()
+            if !name.is_empty() {
+                tasks.push(Task { done: false, text: name })
+            }
+        }
+    }
+    tasks
+}
+
+/// Render tasks to on-disk checklist format.
+pub fn render_tasks(tasks: Vec<Task>) -> str {
+    let out = ""
+    for task in tasks {
+        if task.done {
+            out.push("- [x] ${task.text}\n")
+        } else {
+            out.push("- [ ] ${task.text}\n")
+        }
+    }
+    out
+}
+
+pub fn add_task(move tasks: Vec<Task>, text: str) -> Vec<Task> {
+    let name = text.trim()
+    if !name.is_empty() {
+        tasks.push(make_task(name))
+    }
+    tasks
+}
+
+pub fn mark_done(move tasks: Vec<Task>, index: u64) -> Vec<Task> {
+    let i: u64 = 0
+    let out: Vec<Task> = []
+    for task in move tasks {
+        i += 1
+        if i == index {
+            out.push(Task { done: true, text: task.text })
+        } else {
+            out.push(task)
+        }
+    }
+    out
+}
+
+pub fn toggle_task(move tasks: Vec<Task>, index: u64) -> Vec<Task> {
+    let i: u64 = 0
+    let out: Vec<Task> = []
+    for task in move tasks {
+        i += 1
+        if i == index {
+            out.push(Task { done: !task.done, text: task.text })
+        } else {
+            out.push(task)
+        }
+    }
+    out
+}
+
+pub fn clear_done(move tasks: Vec<Task>) -> Vec<Task> {
+    let out: Vec<Task> = []
+    for task in move tasks {
+        if !task.done {
+            out.push(task)
+        }
+    }
+    out
+}
+
+fn default_tasks_path() -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? "."
+    "${home}/${DEFAULT_TASK_FILE}"
+}
+
+pub fn tasks_path() -> str needs { std.sys.Env } {
+    std.sys.Env.var("JARVINETA_TASKS") ?? default_tasks_path()
+}
+
+fn load_tasks(path: str) -> Vec<Task> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) ?? ""
+    parse_tasks(text)
+}
+
+fn save_tasks(path: str, tasks: Vec<Task>) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.write_text(path, render_tasks(tasks))?
+}
+
+pub fn dashboard(tasks: Vec<Task>) -> str {
+    let pending: u64 = 0
+    let done: u64 = 0
+    let list = ""
+    if tasks.len() == 0 {
+        list.push("  No tasks yet. Add one with: jarvineta add \"buy milk\"\n")
+    } else {
+        let i: u64 = 0
+        for task in tasks {
+            i += 1
+            if task.done {
+                done += 1
+                list.push("  ${i}. [x] ${task.text}\n")
+            } else {
+                pending += 1
+                list.push("  ${i}. [ ] ${task.text}\n")
+            }
+        }
+    }
+
+    let out = ""
+    out.push("jarvineta - your daily terminal helper\n")
+    out.push("=====================================\n")
+    out.push("\n")
+    out.push("Focus: one small step at a time.\n")
+    out.push("Tasks: ${pending} pending, ${done} done\n")
+    out.push("\n")
+    out.push("Today's list:\n")
+    out.push(list)
+    out.push("\n")
+    out.push("Commands: add <text> | list | done <n> | clear | help\n")
+    out
+}
+
+pub fn help_text() -> str {
+    let out = ""
+    out.push("jarvineta ${VERSION}\n")
+    out.push("\n")
+    out.push("A small daily helper for your terminal.\n")
+    out.push("\n")
+    out.push("USAGE:\n")
+    out.push("  jarvineta                 Open retro UI cockpit (default)\n")
+    out.push("  jarvineta ui              Open retro UI cockpit\n")
+    out.push("  jarvineta dash            Show text dashboard\n")
+    out.push("  jarvineta list            List tasks\n")
+    out.push("  jarvineta add <text>      Add a new task\n")
+    out.push("  jarvineta done <n>        Mark task number n as done\n")
+    out.push("  jarvineta toggle <n>      Flip completion of task n\n")
+    out.push("  jarvineta clear           Remove completed tasks\n")
+    out.push("  jarvineta help            Show this help\n")
+    out.push("  jarvineta version         Show version\n")
+    out.push("\n")
+    out.push("ENVIRONMENT:\n")
+    out.push("  JARVINETA_TASKS   Path to the tasks file (default: $$HOME/${DEFAULT_TASK_FILE})\n")
+    out
+}
+
+/// Run the CLI with an argument vector. Returns a process exit code.
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let cmd = if args.len() > 0 { args[0] } else { "ui" }
+    let path = tasks_path()
+
+    try {
+        match cmd {
+            "ui" => 255, // sentinel: caller should launch UI
+            "dash" | "dashboard" => {
+                let tasks = load_tasks(path)
+                std.sys.Stdio.write_out(dashboard(tasks))?
+                0
+            },
+            "list" | "ls" => {
+                let tasks = load_tasks(path)
+                let pending: u64 = 0
+                let done: u64 = 0
+                let list = ""
+                if tasks.len() == 0 {
+                    list.push("  No tasks yet. Add one with: jarvineta add \"buy milk\"\n")
+                } else {
+                    let i: u64 = 0
+                    for task in tasks {
+                        i += 1
+                        if task.done {
+                            done += 1
+                            list.push("  ${i}. [x] ${task.text}\n")
+                        } else {
+                            pending += 1
+                            list.push("  ${i}. [ ] ${task.text}\n")
+                        }
+                    }
+                }
+                std.sys.Stdio.write_out("Tasks (${pending} pending, ${done} done)\n")?
+                std.sys.Stdio.write_out(list)?
+                0
+            },
+            "add" => {
+                let text = ""
+                let i: u64 = 1
+                let first = true
+                while i < args.len() {
+                    if !first { text.push(" ") }
+                    text.push(args[i])
+                    first = false
+                    i += 1
+                }
+                if text.trim().is_empty() {
+                    std.sys.Stdio.eprintln("error: missing task text\n")
+                    std.sys.Stdio.eprintln("usage: jarvineta add <text>\n")
+                    2
+                } else {
+                    let tasks = load_tasks(path)
+                    let updated = add_task(move tasks, text)
+                    save_tasks(path, updated)?
+                    std.sys.Stdio.write_out("Added: ${text.trim()}\n")?
+                    0
+                }
+            },
+            "done" | "toggle" => {
+                let raw = if args.len() > 1 { args[1] } else { "" }
+                let index = std.num.parse_u64(raw.trim()) ?? 0
+                if index == 0 {
+                    std.sys.Stdio.eprintln("error: expected a task number\n")
+                    std.sys.Stdio.eprintln("usage: jarvineta done|toggle <n>\n")
+                    2
+                } else {
+                    let tasks = load_tasks(path)
+                    if index > tasks.len() {
+                        std.sys.Stdio.eprintln("error: task ${index} does not exist\n")
+                        2
+                    } else {
+                        let updated = if cmd == "done" {
+                            mark_done(move tasks, index)
+                        } else {
+                            toggle_task(move tasks, index)
+                        }
+                        save_tasks(path, updated)?
+                        std.sys.Stdio.write_out("${cmd}: #${index}\n")?
+                        0
+                    }
+                }
+            },
+            "clear" => {
+                let tasks = load_tasks(path)
+                let before = tasks.len()
+                let updated = clear_done(move tasks)
+                let removed = before - updated.len()
+                save_tasks(path, updated)?
+                std.sys.Stdio.write_out("Cleared ${removed} completed task(s).\n")?
+                0
+            },
+            "help" | "-h" | "--help" => {
+                std.sys.Stdio.write_out(help_text())?
+                0
+            },
+            "version" | "-v" | "--version" => {
+                std.sys.Stdio.write_out("jarvineta ${VERSION}\n")?
+                0
+            },
+            _ => {
+                std.sys.Stdio.eprintln("error: unknown command '${cmd}'\n")
+                std.sys.Stdio.eprintln("run 'jarvineta help' for usage\n")
+                2
+            },
+        }
+    } catch {
+        std.sys.IoError { path: p, .. } => {
+            std.sys.Stdio.eprintln("I/O error: ${p}\n")
+            1
+        },
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Retro UI cockpit (pkg/ui)
+// Fixed-slot retro view (Copy-friendly state) over the same task file.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const SLOTS: u64 = 8
+
+@derive(Copy, Eq)
+enum Msg {
+    Toggle(u64),
+    Reload,
+    ClearDone,
+    AddMission,
+    Quit,
+}
+
+@derive(Copy)
+struct State {
+    done: [bool; 8],
+    has: [bool; 8],
+    status: u64, // 0=online,1=reloaded,2=cleared,3=added,4=toggled
+    count: u64,
+}
+
+fn empty_state() -> State {
+    State {
+        done: [false, false, false, false, false, false, false, false],
+        has: [false, false, false, false, false, false, false, false],
+        status: 0,
+        count: 0,
+    }
+}
+
+fn status_text(code: u64) -> str {
+    match code {
+        1 => "Reloaded from task file.",
+        2 => "Cleared completed missions.",
+        3 => "Added a mission slot.",
+        4 => "Mission toggled.",
+        _ => "Systems online.",
+    }
+}
+
+fn retro_draw(s: State, mut v: ui.View<Msg>) {
+    let bg = ui.Color.srgb(10u8, 16u8, 12u8, 1.0)
+    let panel = ui.Color.srgb(18u8, 30u8, 22u8, 1.0)
+    let panel2 = ui.Color.srgb(14u8, 24u8, 18u8, 1.0)
+    let phosphor = ui.Color.srgb(124u8, 255u8, 107u8, 1.0)
+    let amber = ui.Color.srgb(255u8, 196u8, 92u8, 1.0)
+    let dim = ui.Color.srgb(120u8, 170u8, 120u8, 1.0)
+    let border = ui.Color.srgb(70u8, 140u8, 78u8, 1.0)
+
+    let done: u64 = 0
+    let total: u64 = 0
+    let i: u64 = 0
+    while i < SLOTS {
+        if s.has[i] {
+            total += 1
+            if s.done[i] { done += 1 }
+        }
+        i += 1
+    }
+    let pending = if total >= done { total - done } else { 0 }
+
+    let root = v.style(ui.Style { bg: .Some(bg), pad: ui.Insets.all(20.0) })
+    let title = v.style(ui.Style { font: ui.Font.sized(28.0, ui.FACE_SEMIBOLD), color: .Some(phosphor) })
+    let subtitle = v.style(ui.Style { color: .Some(dim), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+    let card = v.style(ui.Style {
+        radius: 10.0, corners: .Squircle, bg: .Some(panel),
+        border_w: 1.0, border: .Some(border), pad: ui.Insets.all(14.0), clip_children: true,
+    })
+    let card2 = v.style(ui.Style {
+        radius: 10.0, corners: .Squircle, bg: .Some(panel2),
+        border_w: 1.0, border: .Some(border), pad: ui.Insets.all(14.0), clip_children: true,
+    })
+
+    v.col("root", ui.Box { h: .Fill, gap: 14.0, style: root }) { mut v =>
+        v.key(ui.KeyIn.Char { ch: 113u32 }, ui.Mods {}, .Quit)
+        v.key(ui.KeyIn.Char { ch: 114u32 }, ui.Mods {}, .Reload)
+        v.key(ui.KeyIn.Char { ch: 99u32 }, ui.Mods {}, .ClearDone)
+        v.key(ui.KeyIn.Char { ch: 110u32 }, ui.Mods {}, .AddMission)
+
+        v.row("header", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+            v.col("titlecol", ui.Box { gap: 4.0 }) { mut v =>
+                v.text("title", "JARVINETA // DAILY COCKPIT", title)
+                v.text("subtitle", "retro mission control  [q] quit  [r] reload  [n] add  [c] clear done", subtitle)
+            }
+            v.space()
+            v.col("stats", ui.Box { align: .End, gap: 2.0 }) { mut v =>
+                v.text("p", "${pending} PENDING", v.style(ui.Style { color: .Some(amber), font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD) }))
+                v.text("d", "${done} DONE", v.style(ui.Style { color: .Some(phosphor), font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD) }))
+            }
+        }
+
+        v.canvas("radar", ui.Size { w: 760.0, h: 90.0 }) { mut c, _ =>
+            retro_paint(1.0, mut c)
+        }
+
+        let progress = if total == 0 { 0.0 } else { done.to_f32() / total.to_f32() }
+        let progress_anim = v.spring("progress", progress, motion.REFLOW)
+        v.row("progrow", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
+            v.text("plabel", "MISSION PROGRESS", v.style(ui.Style { color: .Some(dim), font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD) }))
+            ui.kit.progress_bar(mut v, "bar", progress_anim, 0.0, .Dark)
+            v.text("ppct", "${done}/${total}", v.style(ui.Style { color: .Some(phosphor), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+        }
+
+        v.row("main", ui.Box { h: .Fill, gap: 14.0 }) { mut v =>
+            v.col("tasks", ui.Box { w: .Fill, h: .Fill, gap: 8.0, style: card }) { mut v =>
+                v.row("taskshead", ui.Box { align: .Center }) { mut v =>
+                    v.text("taskstitle", "> TASK QUEUE", v.style(ui.Style { color: .Some(phosphor), font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD) }))
+                    v.space()
+                    v.text("taskscount", "${total} items", v.style(ui.Style { color: .Some(dim) }))
+                }
+                ui.kit.divider_h(mut v, "divtop", .Dark)
+
+                if total == 0 {
+                    v.col("empty", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
+                        v.text("empty1", "NO MISSIONS LOADED", v.style(ui.Style { color: .Some(amber), font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD) }))
+                        v.text("empty2", "Press [N] to add a mission slot. Use CLI for custom task names.", v.style(ui.Style { color: .Some(dim) }))
+                    }
+                } else {
+                    v.scroll("scroll", ui.Box { h: .Fill, gap: 0.0 }) { mut v =>
+                        let idx: u64 = 0
+                        while idx < SLOTS {
+                            if s.has[idx] {
+                                if idx > 0 { ui.kit.divider_h(mut v, "d${idx}", .Dark) }
+                                let label = mission_label(idx)
+                                ui.kit.switch(mut v, "task${idx}", label, s.done[idx], .Toggle(idx), .Dark)
+                            }
+                            idx += 1
+                        }
+                    }
+                }
+            }
+
+            v.col("side", ui.Box { w: .Fixed { pt: 260.0 }, h: .Fill, gap: 10.0, style: card2 }) { mut v =>
+                v.text("sideTitle", "> CONTROL PANEL", v.style(ui.Style { color: .Some(phosphor), font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD) }))
+                ui.kit.divider_h(mut v, "sdiv", .Dark)
+                v.text("sideInfo", "Retro cockpit for your daily missions.", v.style(ui.Style { color: .Some(dim) }))
+                v.text("sideInfo2", "CLI: jarvineta add \"...\" for custom names.", v.style(ui.Style { color: .Some(dim) }))
+                v.space()
+
+                let add_btn = ui.kit.ButtonStyle { kind: .Primary, size: .Md, radius: 8.0, fill: true }
+                let clear_btn = ui.kit.ButtonStyle { kind: .Secondary, size: .Md, radius: 8.0, fill: true }
+                let reload_btn = ui.kit.ButtonStyle { kind: .Ghost, size: .Md, radius: 8.0, fill: true }
+                let quit_btn = ui.kit.ButtonStyle { kind: .Danger, size: .Md, radius: 8.0, fill: true }
+                ui.kit.button(mut v, "add", "New mission [N]", add_btn, .Dark, .AddMission)
+                ui.kit.button(mut v, "clear", "Clear done [C]", clear_btn, .Dark, .ClearDone)
+                ui.kit.button(mut v, "reload", "Reload [R]", reload_btn, .Dark, .Reload)
+                ui.kit.button(mut v, "quit", "Quit [Q]", quit_btn, .Dark, .Quit)
+
+                v.space()
+                v.text("statusLabel", "STATUS", v.style(ui.Style { color: .Some(dim), font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD) }))
+                v.text("status", status_text(s.status), v.style(ui.Style { color: .Some(amber), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+            }
+        }
+
+        v.row("footer", ui.Box { align: .Center }) { mut v =>
+            v.text("footer1", "JARVINETA v${VERSION}  //  LOCAL MODE  //  BLOOD + pkg/ui", v.style(ui.Style { color: .Some(dim), font: ui.Font.sized(11.0, ui.FACE_REGULAR) }))
+            v.space()
+            v.text("footer2", "green phosphor display ready", v.style(ui.Style { color: .Some(phosphor), font: ui.Font.sized(11.0, ui.FACE_REGULAR) }))
+        }
+    }
+}
+
+fn mission_label(i: u64) -> str {
+    // Fixed retro labels for UI slots; CLI supports custom names.
+    match i {
+        0 => "Mission 1: Plan the day",
+        1 => "Mission 2: Deep work block",
+        2 => "Mission 3: Review messages",
+        3 => "Mission 4: Ship one thing",
+        4 => "Mission 5: Move your body",
+        5 => "Mission 6: Learn something",
+        6 => "Mission 7: Admin reset",
+        _ => "Mission 8: Shutdown ritual",
+    }
+}
+
+fn retro_paint(pulse: f32, mut c: ui.canvas.Ctx) {
+    let green = ui.Color.srgb(124u8, 255u8, 107u8, 1.0)
+    let dim = ui.Color.srgb(70u8, 140u8, 78u8, 0.8)
+    let amber = ui.Color.srgb(255u8, 196u8, 92u8, 1.0)
+
+    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: dim, caps: ui.CAP_ROUND }
+    c.quad_bezier(ui.canvas.Pt.new(0.0, 70.0), ui.canvas.Pt.new(380.0, 70.0), ui.canvas.Pt.new(760.0, 70.0), grid)
+    c.quad_bezier(ui.canvas.Pt.new(0.0, 45.0), ui.canvas.Pt.new(380.0, 45.0), ui.canvas.Pt.new(760.0, 45.0), grid)
+    c.quad_bezier(ui.canvas.Pt.new(0.0, 20.0), ui.canvas.Pt.new(380.0, 20.0), ui.canvas.Pt.new(760.0, 20.0), grid)
+
+    let radar = ui.canvas.StrokeStyle { width: 2.5, ink: green, caps: ui.CAP_ROUND, drift: ui.canvas.Drift.Spin { rad_per_s: 1.2 } }
+    c.arc(ui.canvas.Pt.new(680.0, 48.0), 30.0, 0.0, 4.8, radar)
+    c.arc(ui.canvas.Pt.new(680.0, 48.0), 18.0, 1.0, 5.0, radar)
+
+    let sweep = ui.canvas.StrokeStyle { width: 2.0, ink: amber, caps: ui.CAP_ROUND, drift: ui.canvas.Drift.Spin { rad_per_s: -0.8 } }
+    c.arc(ui.canvas.Pt.new(680.0, 48.0), 24.0, 0.2, 1.8, sweep)
+
+    let signal = ui.canvas.StrokeStyle { width: 2.0, ink: green, s1: 0.2, tail_feather_px: 30.0, caps: ui.CAP_ROUND, drift: ui.canvas.Drift.Slide { period_ns: 1800000000u64 } }
+    c.quad_bezier(ui.canvas.Pt.new(20.0, 55.0), ui.canvas.Pt.new(120.0, 10.0), ui.canvas.Pt.new(220.0, 55.0), signal)
+    c.quad_bezier(ui.canvas.Pt.new(220.0, 55.0), ui.canvas.Pt.new(320.0, 90.0), ui.canvas.Pt.new(420.0, 40.0), signal)
+    c.quad_bezier(ui.canvas.Pt.new(420.0, 40.0), ui.canvas.Pt.new(520.0, 5.0), ui.canvas.Pt.new(610.0, 55.0), signal)
+
+    let ring = ui.canvas.StrokeStyle { width: 3.0, ink: green, caps: ui.CAP_ROUND, drift: ui.canvas.Drift.Fill { period_ns: 1500000000u64 } }
+    c.ring(ui.canvas.Pt.new(80.0, 45.0), 16.0, -2.356, 2.356, pulse, ring)
+}
+
+fn retro_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .Toggle(i) => {
+            if i < SLOTS && s.has[i] {
+                s.done[i] = !s.done[i]
+                s.status = 4
+            }
+        },
+        .Reload => {
+            // UI keeps fixed slots; reload resets to default mission slots.
+            s = empty_state()
+            let i: u64 = 0
+            while i < 4 {
+                s.has[i] = true
+                s.count += 1
+                i += 1
+            }
+            s.status = 1
+        },
+        .ClearDone => {
+            let i: u64 = 0
+            while i < SLOTS {
+                if s.has[i] && s.done[i] {
+                    s.has[i] = false
+                    s.done[i] = false
+                }
+                i += 1
+            }
+            s.status = 2
+        },
+        .AddMission => {
+            let i: u64 = 0
+            let added = false
+            while i < SLOTS {
+                if !s.has[i] && !added {
+                    s.has[i] = true
+                    s.done[i] = false
+                    s.count += 1
+                    added = true
+                }
+                i += 1
+            }
+            s.status = 3
+        },
+        .Quit => {
+            cmds.quit()
+        },
+    }
+    move cmds
+}
+
+fn launch_ui() -> u8 needs { ui.WindowHost } {
+    let s = empty_state()
+    let i: u64 = 0
+    while i < 4 {
+        s.has[i] = true
+        i += 1
+    }
+    s.status = 0
+    ui.run("Jarvineta // Retro Daily Cockpit", 1040.0, 700.0, s, retro_draw, retro_on)
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    let cmd = if args.len() > 0 { args[0] } else { "ui" }
+    match cmd {
+        "ui" => provide { ui.WindowHost } { launch_ui() },
+        _ => {
+            let code = run(args)
+            if code == 255 { provide { ui.WindowHost } { launch_ui() } } else { code }
+        },
+    }
+}

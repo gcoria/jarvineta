@@ -1,0 +1,100 @@
+/// Tests for jarvineta.
+namespace jarvineta
+
+test "parse_tasks reads checklist lines" {
+    let tasks = parse_tasks("- [ ] buy milk\n- [x] write code\n\nignored\n")
+    assert tasks.len() == 2
+    assert tasks[0].text == "buy milk"
+    assert !tasks[0].done
+    assert tasks[1].text == "write code"
+    assert tasks[1].done
+}
+
+test "render_tasks round trips" {
+    let tasks = parse_tasks("- [ ] buy milk\n- [x] write code\n")
+    assert render_tasks(tasks) == "- [ ] buy milk\n- [x] write code\n"
+}
+
+test "add_task appends a pending task" {
+    let tasks = parse_tasks("- [ ] buy milk\n")
+    let updated = add_task(move tasks, "write tests")
+    assert updated.len() == 2
+    assert updated[1].text == "write tests"
+    assert !updated[1].done
+}
+
+test "mark_done marks the selected task" {
+    let tasks = parse_tasks("- [ ] buy milk\n- [ ] write tests\n")
+    let updated = mark_done(move tasks, 2)
+    assert !updated[0].done
+    assert updated[1].done
+}
+
+test "toggle_task flips completion" {
+    let tasks = parse_tasks("- [ ] buy milk\n")
+    let updated = toggle_task(move tasks, 1)
+    assert updated[0].done
+    let updated2 = toggle_task(move updated, 1)
+    assert !updated2[0].done
+}
+
+test "clear_done removes completed tasks" {
+    let tasks = parse_tasks("- [ ] buy milk\n- [x] write tests\n- [ ] ship\n")
+    let updated = clear_done(move tasks)
+    assert updated.len() == 2
+    assert updated[0].text == "buy milk"
+    assert updated[1].text == "ship"
+}
+
+test "dashboard shows counts and tasks" {
+    let tasks = parse_tasks("- [ ] buy milk\n- [x] write tests\n")
+    let text = dashboard(tasks)
+    assert text.contains("1 pending, 1 done")
+    assert text.contains("buy milk")
+}
+
+test "run add and list uses provided env and fs" {
+    provide { std.sys.Env.Test, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Env.Test.set("JARVINETA_TASKS", "/tasks.txt")
+        let add_code = run(["add", "buy", "milk"])
+        assert add_code == 0
+        let list_code = run(["list"])
+        assert list_code == 0
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("Added: buy milk")
+        assert out.contains("1. [ ] buy milk")
+    }
+}
+
+test "run done marks a task" {
+    provide { std.sys.Env.Test, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Env.Test.set("JARVINETA_TASKS", "/tasks.txt")
+        std.sys.write_text("/tasks.txt", "- [ ] buy milk\n")?
+        let code = run(["done", "1"])
+        assert code == 0
+        let text = std.sys.Fs.read_text("/tasks.txt")?
+        assert text == "- [x] buy milk\n"
+    }
+}
+
+test "run toggle flips a task" {
+    provide { std.sys.Env.Test, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Env.Test.set("JARVINETA_TASKS", "/tasks.txt")
+        std.sys.write_text("/tasks.txt", "- [ ] buy milk\n")?
+        assert run(["toggle", "1"]) == 0
+        assert std.sys.Fs.read_text("/tasks.txt")? == "- [x] buy milk\n"
+        assert run(["toggle", "1"]) == 0
+        assert std.sys.Fs.read_text("/tasks.txt")? == "- [ ] buy milk\n"
+    }
+}
+
+test "run clear removes completed tasks" {
+    provide { std.sys.Env.Test, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Env.Test.set("JARVINETA_TASKS", "/tasks.txt")
+        std.sys.write_text("/tasks.txt", "- [x] old\n- [ ] keep\n")?
+        let code = run(["clear"])
+        assert code == 0
+        let text = std.sys.Fs.read_text("/tasks.txt")?
+        assert text == "- [ ] keep\n"
+    }
+}
