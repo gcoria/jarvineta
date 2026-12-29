@@ -2,6 +2,8 @@
 
 A retro-styled terminal daily helper written in [Blood](https://blood-lang.org), using `pkg/ui` for a native GPU-rendered cockpit.
 
+<img width="1034" height="665" alt="Captura de pantalla 2026-12-29 a la(s) 5 51 03 p  m" src="https://github.com/user-attachments/assets/73ac8f3c-8f35-4e16-a6dd-e40d72b832b9" />
+
 ## Features (v1)
 
 - **Retro UI cockpit** (`jarvineta ui`, default): green-phosphor CRT theme, animated radar/signal canvas, progress bar, keyboard shortcuts, toggle switches, and control panel powered by Blood's native `pkg/ui`
